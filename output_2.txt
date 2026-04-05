@@ -1,0 +1,747 @@
+ Wiped existing data for clean run. 
+
+ ══════════════════════════════════════════════════════════════════════ 
+   PHASE 1 — INGESTION  (5 events) 
+ ══════════════════════════════════════════════════════════════════════ 
+
+  Scenario: alice deploys a schema migration on raw-events-db
+  → etl-feature-pipeline-v3 starts failing with a ClassCastException
+  → customer-dashboard goes stale because customer-features stops updating
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+    EVENT 1/5  [DEPLOY]  14:00 
+
+ RAW LOG: 
+   Service user-db deployed version 2.4.1 by alice at 14:00.
+      Environment: production. Change: migrated event_type column
+      from varchar(255) to integer for performance. Ticket:
+      ENG-2091. 
+
+ ENRICHMENT PROMPT SENT TO LLM (claude-haiku-4-5-20251001): 
+   [SYSTEM] You are a knowledge extraction engine for an operational monitoring system.
+You will receive a current operational event... 
+   [USER] 
+     CONTEXT WINDOW (surrounding events — use for resolving references): 
+         (no prior context) 
+      
+     CURRENT EVENT TO ENRICH: 
+     [deploy] Service user-db deployed version 2.4.1 by alice at 14:00. Environment: production. Change: migrated event_type column from varchar(255) to integer for performance. Ticket: ENG-2091. 
+
+   → calling claude-haiku-4-5-20251001... 
+
+ LLM RESPONSE — what gets stored: 
+   enriched_text  (→ chunks_content embedding): 
+  Service user-db version 2.4.1 was deployed to production by alice
+      at 14:00. The deployment modified the event_type column
+      schema from varchar(255) to integer to improve performance.
+      This change is tracked under ticket ENG-2091. 
+
+   inferred_context (→ chunks_latent embedding): 
+   A schema migration on a production database service could break
+      downstream queries or applications expecting string event
+      types, requiring immediate validation of dependent consumers
+      and potential rollback readiness. 
+
+   entities extracted → written to SQLite + graph nodes: 
+       service:user-db     service 
+       user:alice          user 
+       ticket:eng-2091     ticket 
+
+   relationships → written as graph edges (append-only): 
+     service:user-db   -- DEPLOYED_BY -->   user:alice   
+       context: "deployed by alice" 
+     service:user-db   -- SCHEMA_CHANGED_BY -->   ticket:eng-2091   
+       context: "migrated event_type column from varchar(255) to integer. Ticket: ENG-2091" 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+    EVENT 2/5  [SCHEMA_CHANGE]  14:10 
+
+ RAW LOG: 
+   Schema change recorded on dataset raw-events-db: column event_type
+      type changed from varchar(255) to integer. Changed by alice
+      at 14:10. Ticket: ENG-2091. Previous schema version: v3. New
+      version: v4. 
+
+ ENRICHMENT PROMPT SENT TO LLM (claude-haiku-4-5-20251001): 
+   [SYSTEM] You are a knowledge extraction engine for an operational monitoring system.
+You will receive a current operational event... 
+   [USER] 
+     CONTEXT WINDOW (surrounding events — use for resolving references): 
+         [14:00] [deploy] Service user-db deployed version 2.4.1 by alice at 14:00. Environment: production. Change: migrated event_type column from varchar(255) to integer for performance. Ticket: ENG-2091. 
+      
+     CURRENT EVENT TO ENRICH: 
+     [schema_change] Schema change recorded on dataset raw-events-db: column event_type type changed from varchar(255) to integer. Changed by alice at 14:10. Ticket: ENG-2091. Previous schema version: v3. New version: v4. 
+
+   → calling claude-haiku-4-5-20251001... 
+
+ LLM RESPONSE — what gets stored: 
+   enriched_text  (→ chunks_content embedding): 
+  Schema change recorded on dataset raw-events-db at 14:10: column
+      event_type type changed from varchar(255) to integer.
+      Changed by alice. Previous schema version: v3, new schema
+      version: v4. Ticket: ENG-2091. 
+
+   inferred_context (→ chunks_latent embedding): 
+   The schema migration for event_type in raw-events-db follows the
+      user-db service deployment and may trigger downstream
+      compatibility issues in consumers expecting varchar event
+      types. 
+
+   entities extracted → written to SQLite + graph nodes: 
+       dataset:raw-events-db  dataset 
+       user:alice          user 
+       ticket:eng-2091     ticket 
+       service:user-db     service 
+       schema:raw-events-db-v4  schema 
+       schema:raw-events-db-v3  schema 
+
+   relationships → written as graph edges (append-only): 
+     user:alice   -- MODIFIED_BY -->   dataset:raw-events-db   
+       context: "Changed by alice at 14:10" 
+     dataset:raw-events-db   -- SCHEMA_CHANGED_BY -->   user:alice   
+       context: "Schema change recorded on dataset raw-events-db... Changed by alice" 
+     ticket:eng-2091   -- TRIGGERED_BY -->   dataset:raw-events-db   
+       context: "Ticket: ENG-2091" 
+     schema:raw-events-db-v4   -- PRODUCED_BY -->   user:alice   
+       context: "New version: v4... Changed by alice" 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+    EVENT 3/5  [PIPELINE_RUN]  14:15 
+
+ RAW LOG: 
+   Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration:
+      45000ms. Triggered by scheduler. Input datasets: raw-events-
+      db. Output datasets: customer-features. Error:
+      ClassCastException: cannot cast java.lang.Integer to
+      java.lang.String on column event_type at row 1042. 
+
+ ENRICHMENT PROMPT SENT TO LLM (claude-haiku-4-5-20251001): 
+   [SYSTEM] You are a knowledge extraction engine for an operational monitoring system.
+You will receive a current operational event... 
+   [USER] 
+     CONTEXT WINDOW (surrounding events — use for resolving references): 
+         [14:00] [deploy] Service user-db deployed version 2.4.1 by alice at 14:00. Environment: production. Change: migrated event_type column from varchar(255) to integer for performance. Ticket: ENG-2091. 
+         [14:10] [schema_change] Schema change recorded on dataset raw-events-db: column event_type type changed from varchar(255) to integer. Changed by alice at 14:10. Ticket: ENG-2091. Previous schema version: v3. New version: v4. 
+      
+     CURRENT EVENT TO ENRICH: 
+     [pipeline_run] Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration: 45000ms. Triggered by scheduler. Input datasets: raw-events-db. Output datasets: customer-features. Error: ClassCastException: cannot cast java.lang.Integer to java.lang.String on column event_type at row 1042. 
+
+   → calling claude-haiku-4-5-20251001... 
+  [enricher] WARNING: JSON parse failed after 3 attempts: Unterminated string starting at: line 84 column 18 (char 3071)
+
+ LLM RESPONSE — what gets stored: 
+   enriched_text  (→ chunks_content embedding): 
+  Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration:
+      45000ms. Triggered by scheduler. Input datasets: raw-events-
+      db. Output datasets: customer-features. Error:
+      ClassCastException: cannot cast java.lang.Integer to
+      java.lang.String on column event_type at row 1042. 
+
+   inferred_context (→ chunks_latent embedding): 
+   Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration:
+      45000ms. Triggered by scheduler. Input datasets: raw-events-
+      db. Output datasets: customer-features. Error:
+      ClassCastException: cannot cast java.lang.Integer to
+      java.lang.String on column event_type at row 1042. 
+
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+    EVENT 4/5  [PIPELINE_RUN]  14:20 
+
+ RAW LOG: 
+   Pipeline etl-feature-pipeline-v3 FAILED again at 14:20 (retry #1).
+      Same ClassCastException on column event_type from raw-
+      events-db. Retry scheduled in 15 minutes. 
+
+ ENRICHMENT PROMPT SENT TO LLM (claude-haiku-4-5-20251001): 
+   [SYSTEM] You are a knowledge extraction engine for an operational monitoring system.
+You will receive a current operational event... 
+   [USER] 
+     CONTEXT WINDOW (surrounding events — use for resolving references): 
+         [14:00] [deploy] Service user-db deployed version 2.4.1 by alice at 14:00. Environment: production. Change: migrated event_type column from varchar(255) to integer for performance. Ticket: ENG-2091. 
+         [14:10] [schema_change] Schema change recorded on dataset raw-events-db: column event_type type changed from varchar(255) to integer. Changed by alice at 14:10. Ticket: ENG-2091. Previous schema version: v3. New version: v4. 
+         [14:15] [pipeline_run] Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration: 45000ms. Triggered by scheduler. Input datasets: raw-events-db. Output datasets: customer-features. Error: ClassCastException: cannot cast java.lang.Integer to java.lang.String on column event_type at row 1042. 
+      
+     CURRENT EVENT TO ENRICH: 
+     [pipeline_run] Pipeline etl-feature-pipeline-v3 FAILED again at 14:20 (retry #1). Same ClassCastException on column event_type from raw-events-db. Retry scheduled in 15 minutes. 
+
+   → calling claude-haiku-4-5-20251001... 
+
+ LLM RESPONSE — what gets stored: 
+   enriched_text  (→ chunks_content embedding): 
+  Pipeline etl-feature-pipeline-v3 failed for the second time at
+      14:20 during retry attempt #1. The failure occurred while
+      reading from raw-events-db and processing the event_type
+      column, which raised a ClassCastException: cannot cast
+      java.lang.Integer to java.lang.String at row 1042. The next
+      retry is scheduled for 15 minutes later. 
+
+   inferred_context (→ chunks_latent embedding): 
+   The pipeline is incompatible with the schema change deployed 20
+      minutes earlier (event_type column migrated from varchar to
+      integer); the ETL code still expects string values and will
+      continue failing on all retry attempts until the pipeline
+      logic is updated to handle integer event_type values. 
+
+   entities extracted → written to SQLite + graph nodes: 
+       pipeline:etl-feature-pipeline-v3  pipeline 
+       dataset:raw-events-db  dataset 
+       dataset:customer-features  dataset 
+       service:user-db     service 
+       user:alice          user 
+       ticket:eng-2091     ticket 
+
+   relationships → written as graph edges (append-only): 
+     pipeline:etl-feature-pipeline-v3   -- READS_FROM -->   dataset:raw-events-db   
+       context: "Input datasets: raw-events-db" 
+     pipeline:etl-feature-pipeline-v3   -- PRODUCED_BY -->   dataset:customer-features   
+       context: "Output datasets: customer-features" 
+     pipeline:etl-feature-pipeline-v3   -- FAILED_BECAUSE_OF -->   dataset:raw-events-db   
+       context: "ClassCastException: cannot cast java.lang.Integer to java.lang.String on column " 
+     dataset:raw-events-db   -- SCHEMA_CHANGED_BY -->   user:alice   
+       context: "Schema change recorded on dataset raw-events-db: column event_type type changed " 
+     service:user-db   -- DEPLOYED_BY -->   user:alice   
+       context: "Service user-db deployed version 2.4.1 by alice" 
+     user:alice   -- MODIFIED_BY -->   ticket:eng-2091   
+       context: "Ticket: ENG-2091" 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+    EVENT 5/5  [INCIDENT]  14:25 
+
+ RAW LOG: 
+   Incident INC-0441: customer-dashboard is showing data from 6+
+      hours ago. Dashboard reads from customer-features dataset,
+      which is produced by etl-feature-pipeline-v3. Pipeline has
+      not completed successfully since 14:00. Severity: high.
+      Reported by bob at 14:25. 
+
+ ENRICHMENT PROMPT SENT TO LLM (claude-haiku-4-5-20251001): 
+   [SYSTEM] You are a knowledge extraction engine for an operational monitoring system.
+You will receive a current operational event... 
+   [USER] 
+     CONTEXT WINDOW (surrounding events — use for resolving references): 
+         [14:10] [schema_change] Schema change recorded on dataset raw-events-db: column event_type type changed from varchar(255) to integer. Changed by alice at 14:10. Ticket: ENG-2091. Previous schema version: v3. New version: v4. 
+         [14:15] [pipeline_run] Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration: 45000ms. Triggered by scheduler. Input datasets: raw-events-db. Output datasets: customer-features. Error: ClassCastException: cannot cast java.lang.Integer to java.lang.String on column event_type at row 1042. 
+         [14:20] [pipeline_run] Pipeline etl-feature-pipeline-v3 FAILED again at 14:20 (retry #1). Same ClassCastException on column event_type from raw-events-db. Retry scheduled in 15 minutes. 
+      
+     CURRENT EVENT TO ENRICH: 
+     [incident] Incident INC-0441: customer-dashboard is showing data from 6+ hours ago. Dashboard reads from customer-features dataset, which is produced by etl-feature-pipeline-v3. Pipeline has not completed successfully since 14:00. Severity: high. Reported by bob at 14:25. 
+
+   → calling claude-haiku-4-5-20251001... 
+
+ LLM RESPONSE — what gets stored: 
+   enriched_text  (→ chunks_content embedding): 
+  Incident INC-0441 reported at 14:25: the customer-dashboard
+      service is displaying stale data from over 6 hours ago
+      because the etl-feature-pipeline-v3 pipeline, which produces
+      the customer-features dataset that the dashboard reads from,
+      has failed to complete successfully since 14:00 due to a
+      ClassCastException on the event_type column in raw-events-
+      db. Severity is high. 
+
+   inferred_context (→ chunks_latent embedding): 
+   The schema change to raw-events-db (event_type from varchar to
+      integer) introduced a type incompatibility in etl-feature-
+      pipeline-v3's data transformation logic, causing pipeline
+      failures that are now blocking fresh data flow to customer-
+      facing analytics, creating a data staleness incident. 
+
+   entities extracted → written to SQLite + graph nodes: 
+       incident:inc-0441   incident 
+       service:customer-dashboard  service 
+       dataset:customer-features  dataset 
+       pipeline:etl-feature-pipeline-v3  pipeline 
+       dataset:raw-events-db  dataset 
+       user:bob            user 
+       user:alice          user 
+       ticket:eng-2091     ticket 
+
+   relationships → written as graph edges (append-only): 
+     service:customer-dashboard   -- READS_FROM -->   dataset:customer-features   
+       context: "Dashboard reads from customer-features dataset" 
+     pipeline:etl-feature-pipeline-v3   -- PRODUCED_BY -->   dataset:customer-features   
+       context: "which is produced by etl-feature-pipeline-v3" 
+     pipeline:etl-feature-pipeline-v3   -- READS_FROM -->   dataset:raw-events-db   
+       context: "Input datasets: raw-events-db" 
+     pipeline:etl-feature-pipeline-v3   -- FAILED_BECAUSE_OF -->   dataset:raw-events-db   
+       context: "ClassCastException: cannot cast java.lang.Integer to java.lang.String on column " 
+     dataset:raw-events-db   -- SCHEMA_CHANGED_BY -->   user:alice   
+       context: "Changed by alice at 14:10" 
+     dataset:raw-events-db   -- SCHEMA_CHANGED_BY -->   ticket:eng-2091   
+       context: "Ticket: ENG-2091" 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+    Ingestion complete. 
+   Chunks stored:          4 
+   Entities in graph:      11 
+   Edges in graph:         18 
+
+   All entities: 
+     service:user-db                               (service) 
+     user:alice                                    (user) 
+     ticket:eng-2091                               (ticket) 
+     dataset:raw-events-db                         (dataset) 
+     schema:raw-events-db-v4                       (schema) 
+     schema:raw-events-db-v3                       (schema) 
+     pipeline:etl-feature-pipeline-v3              (pipeline) 
+     dataset:customer-features                     (dataset) 
+     incident:inc-0441                             (incident) 
+     service:customer-dashboard                    (service) 
+     user:bob                                      (user) 
+
+ ══════════════════════════════════════════════════════════════════════ 
+   PHASE 2 — QUERIES 
+ ══════════════════════════════════════════════════════════════════════ 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+ [94m  QUERY 1/4 
+
+   "Why is the customer dashboard showing stale data?" 
+
+ STEP 1 — QUERY EXPANSION  (claude-haiku-4-5-20251001): 
+   Original query sent to LLM with instruction to rephrase it 3 ways. 
+
+   [original]  Why is the customer dashboard showing stale data?
+   [variant 1]  What is causing the customer dashboard to display outdated information?
+   [variant 2]  When did the customer dashboard stop refreshing with current data?
+   [variant 3]  What recent changes preceded the customer dashboard displaying cached or delayed data?
+
+ STEP 2 — HYBRID SEARCH (ChromaDB × 2 + BM25): 
+   Each of the 4 queries is embedded and searched against: 
+     • chunks_content  (enriched_text embeddings, weight=0.5) 
+     • chunks_latent   (inferred_context embeddings, weight=0.3) 
+     • BM25 index      (exact token match, weight=0.2) 
+   Results merged via Reciprocal Rank Fusion. 
+
+   Top 3 vector results (threshold: raw_sim >= 0.2): 
+     [rrf 4.000 | raw_sim 0.676] Incident INC-0441 reported at 14:25: the customer-dashboard service is displaying stale da... 
+     [rrf 1.459 | raw_sim 0.350] Service user-db version 2.4.1 was deployed to production by alice at 14:00. The deployment... 
+     [rrf 0.952 | raw_sim 0.308] Schema change recorded on dataset raw-events-db at 14:10: column event_type type changed f... 
+
+ STEP 3 — GRAPH SEARCH (SQLite entity lookup + NetworkX BFS): 
+   LLM extracts entity names from query → SQLite fuzzy match → BFS depth 2. 
+
+   Graph paths found (12 total, showing top 6): 
+     • pipeline:etl-feature-pipeline-v3 --READS_FROM--> dataset:raw-events-db (at: 2026-04-05) | "Input datasets: raw-events-db" 
+     • pipeline:etl-feature-pipeline-v3 --FAILED_BECAUSE_OF--> dataset:raw-events-db (at: 2026-04-05) | "ClassCastException: cannot cast java.lang.Integer to java.lang.String on column " 
+     • dataset:raw-events-db --SCHEMA_CHANGED_BY--> user:alice (at: 2026-04-05) | "Schema change recorded on dataset raw-events-db... Changed by alice" 
+     • dataset:raw-events-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+     • user:alice --MODIFIED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Changed by alice at 14:10" 
+     • ticket:eng-2091 --TRIGGERED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Ticket: ENG-2091" 
+
+ STEP 4 — FINAL PROMPT ASSEMBLED FOR claude-sonnet-4-6: 
+   [SYSTEM PROMPT] 
+   You are an operational intelligence assistant for a data platform. 
+   You have access to a retrieved context window containing: 
+   - Event chunks (pipeline runs, schema changes, deploys, incidents) 
+   - Graph relationship paths showing causal links between entities, with timestamps 
+    
+   Rules: 
+   - Answer based ONLY on the provided context. Do not fabricate facts. 
+   - When causal chains are in the graph paths, walk through them explicitly in your answer. 
+   - Be specific: name exact entities, timestamps, and relationships you are using. 
+   - If context is insufficient, say so clearly — do not guess. 
+   - Keep answers concise and actionable (3-8 sentences). 
+    
+
+   [USER MESSAGE — full context window sent to LLM] 
+  Question: Why is the customer dashboard showing stale data? 
+  Asked at: 2026-04-05 15:22 UTC 
+   
+  === RETRIEVED EVENT CHUNKS === 
+  [Event 1 | relevance: 4.00] 
+  Incident INC-0441 reported at 14:25: the customer-dashboard service is displaying stale data from over 6 hours ago because the etl-feature-pipeline-v3 pipeline, which produces the customer-features dataset that the dashboard reads from, has failed to complete successfully since 14:00 due to a ClassCastException on the event_type column in raw-events-db. Severity is high. 
+   
+  [Event 2 | relevance: 1.46] 
+  Service user-db version 2.4.1 was deployed to production by alice at 14:00. The deployment modified the event_type column schema from varchar(255) to integer to improve performance. This change is tracked under ticket ENG-2091. 
+   
+  [Event 3 | relevance: 0.95] 
+  Schema change recorded on dataset raw-events-db at 14:10: column event_type type changed from varchar(255) to integer. Changed by alice. Previous schema version: v3, new schema version: v4. Ticket: ENG-2091. 
+   
+  === GRAPH RELATIONSHIP PATHS === 
+    • pipeline:etl-feature-pipeline-v3 --READS_FROM--> dataset:raw-events-db (at: 2026-04-05) | "Input datasets: raw-events-db" 
+    • pipeline:etl-feature-pipeline-v3 --FAILED_BECAUSE_OF--> dataset:raw-events-db (at: 2026-04-05) | "ClassCastException: cannot cast java.lang.Integer to java.lang.String on column " 
+    • dataset:raw-events-db --SCHEMA_CHANGED_BY--> user:alice (at: 2026-04-05) | "Schema change recorded on dataset raw-events-db... Changed by alice" 
+    • dataset:raw-events-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • user:alice --MODIFIED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Changed by alice at 14:10" 
+    • ticket:eng-2091 --TRIGGERED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • user:alice --MODIFIED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • service:user-db --DEPLOYED_BY--> user:alice (at: 2026-04-05) | "deployed by alice" 
+    • schema:raw-events-db-v4 --PRODUCED_BY--> user:alice (at: 2026-04-05) | "New version: v4... Changed by alice" 
+    • service:user-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "migrated event_type column from varchar(255) to integer. Ticket: ENG-2091" 
+    • service:customer-dashboard --READS_FROM--> dataset:customer-features (at: 2026-04-05) | "Dashboard reads from customer-features dataset" 
+    • pipeline:etl-feature-pipeline-v3 --PRODUCED_BY--> dataset:customer-features (at: 2026-04-05) | "Output datasets: customer-features" 
+   
+  Answer the question using the above context. Walk through the causal chain if relevant. 
+
+ ────────────────────────────────────────────────────────────────────── 
+    ANSWER: 
+
+  ## Root Cause Analysis: Customer Dashboard Stale Data
+
+  **The causal chain is as follows:**
+
+  1. **14:00** — Alice deployed `user-db` version 2.4.1 to
+  production (ticket `ENG-2091`), which changed the `event_type`
+  column in `raw-events-db` from `varchar(255)` to `integer`.
+  2. **14:10** — The schema change was recorded on `raw-events-
+  db`, moving it from schema version v3 → v4.
+  3. **14:00 onwards** — `etl-feature-pipeline-v3`, which reads
+  from `raw-events-db`, began failing with a `ClassCastException:
+  cannot cast java.lang.Integer to java.lang.String on column
+  event_type`. The pipeline expects `event_type` to be a string
+  (`varchar`), but it is now an integer.
+  4. **As a result** — `etl-feature-pipeline-v3` has not
+  successfully produced any updates to the `customer-features`
+  dataset since 14:00.
+  5. **14:25** — Incident `INC-0441` was raised: `customer-
+  dashboard` reads from `customer-features`, which has not been
+  refreshed, causing it to display data that is 6+ hours stale.
+
+  ## Recommended Action
+
+  The pipeline `etl-feature-pipeline-v3` must be updated to handle
+  `event_type` as an integer (or a compatibility fix applied to
+  `raw-events-db`), coordinated with Alice and tracked under
+  `ENG-2091`. Once the pipeline completes successfully, the
+  `customer-features` dataset will refresh and the dashboard will
+  display current data.
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+ [94m  QUERY 2/4 
+
+   "What did alice change recently?" 
+
+ STEP 1 — QUERY EXPANSION  (claude-haiku-4-5-20251001): 
+   Original query sent to LLM with instruction to rephrase it 3 ways. 
+
+   [original]  What did alice change recently?
+   [variant 1]  What modifications did alice make in the past few days?
+   [variant 2]  Which changes were committed by alice recently?
+   [variant 3]  What alterations did alice deploy or submit lately?
+
+ STEP 2 — HYBRID SEARCH (ChromaDB × 2 + BM25): 
+   Each of the 4 queries is embedded and searched against: 
+     • chunks_content  (enriched_text embeddings, weight=0.5) 
+     • chunks_latent   (inferred_context embeddings, weight=0.3) 
+     • BM25 index      (exact token match, weight=0.2) 
+   Results merged via Reciprocal Rank Fusion. 
+
+   Top 3 vector results (threshold: raw_sim >= 0.2): 
+     [rrf 2.538 | raw_sim 0.454] Schema change recorded on dataset raw-events-db at 14:10: column event_type type changed f... 
+     [rrf 2.076 | raw_sim 0.400] Service user-db version 2.4.1 was deployed to production by alice at 14:00. The deployment... 
+     [rrf 2.067 | raw_sim 0.265] Incident INC-0441 reported at 14:25: the customer-dashboard service is displaying stale da... 
+
+ STEP 3 — GRAPH SEARCH (SQLite entity lookup + NetworkX BFS): 
+   LLM extracts entity names from query → SQLite fuzzy match → BFS depth 2. 
+
+   Graph paths found (12 total, showing top 6): 
+     • service:customer-dashboard --READS_FROM--> dataset:customer-features (at: 2026-04-05) | "Dashboard reads from customer-features dataset" 
+     • pipeline:etl-feature-pipeline-v3 --PRODUCED_BY--> dataset:customer-features (at: 2026-04-05) | "Output datasets: customer-features" 
+     • user:alice --MODIFIED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Changed by alice at 14:10" 
+     • user:alice --MODIFIED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+     • service:user-db --DEPLOYED_BY--> user:alice (at: 2026-04-05) | "deployed by alice" 
+     • dataset:raw-events-db --SCHEMA_CHANGED_BY--> user:alice (at: 2026-04-05) | "Schema change recorded on dataset raw-events-db... Changed by alice" 
+
+ STEP 4 — FINAL PROMPT ASSEMBLED FOR claude-sonnet-4-6: 
+   [SYSTEM PROMPT] 
+   You are an operational intelligence assistant for a data platform. 
+   You have access to a retrieved context window containing: 
+   - Event chunks (pipeline runs, schema changes, deploys, incidents) 
+   - Graph relationship paths showing causal links between entities, with timestamps 
+    
+   Rules: 
+   - Answer based ONLY on the provided context. Do not fabricate facts. 
+   - When causal chains are in the graph paths, walk through them explicitly in your answer. 
+   - Be specific: name exact entities, timestamps, and relationships you are using. 
+   - If context is insufficient, say so clearly — do not guess. 
+   - Keep answers concise and actionable (3-8 sentences). 
+    
+
+   [USER MESSAGE — full context window sent to LLM] 
+  Question: What did alice change recently? 
+  Asked at: 2026-04-05 15:23 UTC 
+   
+  === RETRIEVED EVENT CHUNKS === 
+  [Event 1 | relevance: 2.54] 
+  Schema change recorded on dataset raw-events-db at 14:10: column event_type type changed from varchar(255) to integer. Changed by alice. Previous schema version: v3, new schema version: v4. Ticket: ENG-2091. 
+   
+  [Event 2 | relevance: 2.08] 
+  Service user-db version 2.4.1 was deployed to production by alice at 14:00. The deployment modified the event_type column schema from varchar(255) to integer to improve performance. This change is tracked under ticket ENG-2091. 
+   
+  [Event 3 | relevance: 2.07] 
+  Incident INC-0441 reported at 14:25: the customer-dashboard service is displaying stale data from over 6 hours ago because the etl-feature-pipeline-v3 pipeline, which produces the customer-features dataset that the dashboard reads from, has failed to complete successfully since 14:00 due to a ClassCastException on the event_type column in raw-events-db. Severity is high. 
+   
+  === GRAPH RELATIONSHIP PATHS === 
+    • service:customer-dashboard --READS_FROM--> dataset:customer-features (at: 2026-04-05) | "Dashboard reads from customer-features dataset" 
+    • pipeline:etl-feature-pipeline-v3 --PRODUCED_BY--> dataset:customer-features (at: 2026-04-05) | "Output datasets: customer-features" 
+    • user:alice --MODIFIED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Changed by alice at 14:10" 
+    • user:alice --MODIFIED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • service:user-db --DEPLOYED_BY--> user:alice (at: 2026-04-05) | "deployed by alice" 
+    • dataset:raw-events-db --SCHEMA_CHANGED_BY--> user:alice (at: 2026-04-05) | "Schema change recorded on dataset raw-events-db... Changed by alice" 
+    • schema:raw-events-db-v4 --PRODUCED_BY--> user:alice (at: 2026-04-05) | "New version: v4... Changed by alice" 
+    • dataset:raw-events-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • ticket:eng-2091 --TRIGGERED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • pipeline:etl-feature-pipeline-v3 --READS_FROM--> dataset:raw-events-db (at: 2026-04-05) | "Input datasets: raw-events-db" 
+    • pipeline:etl-feature-pipeline-v3 --FAILED_BECAUSE_OF--> dataset:raw-events-db (at: 2026-04-05) | "ClassCastException: cannot cast java.lang.Integer to java.lang.String on column " 
+    • service:user-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "migrated event_type column from varchar(255) to integer. Ticket: ENG-2091" 
+   
+  Answer the question using the above context. Walk through the causal chain if relevant. 
+
+ ────────────────────────────────────────────────────────────────────── 
+    ANSWER: 
+
+  ## Alice's Recent Changes (2026-04-05)
+
+  Alice made **two related changes** today under ticket
+  **ENG-2091**:
+
+  1. **14:00** — Deployed **user-db v2.4.1** to production, which
+  modified the `event_type` column schema from `varchar(255)` to
+  `integer`.
+  2. **14:10** — Recorded a schema change on **raw-events-db**,
+  upgrading it from schema **v3 → v4**, changing the `event_type`
+  column type from `varchar(255)` to `integer`.
+
+  ---
+
+  ### ⚠️ Causal Impact
+
+  These changes have triggered a downstream incident
+  (**INC-0441**, severity: high):
+
+  - **pipeline:etl-feature-pipeline-v3** reads from `raw-events-
+  db` and has been **failing since 14:00** with a
+  `ClassCastException` — it expected `event_type` to be a string
+  but now receives an integer.
+  - Because the pipeline has failed, it has not updated the
+  **customer-features** dataset.
+  - The **customer-dashboard** service reads from `customer-
+  features` and is now **displaying stale data (6+ hours old)**.
+
+  **Recommended action:** Investigate whether `etl-feature-
+  pipeline-v3` needs to be updated to handle the new `integer`
+  type for `event_type`, or assess whether the schema change needs
+  to be rolled back pending pipeline compatibility fixes.
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+ [94m  QUERY 3/4 
+
+   "Which pipelines failed and what caused them?" 
+
+ STEP 1 — QUERY EXPANSION  (claude-haiku-4-5-20251001): 
+   Original query sent to LLM with instruction to rephrase it 3 ways. 
+
+   [original]  Which pipelines failed and what caused them?
+   [variant 1]  What pipelines had non-zero exit codes and what were the root causes?
+   [variant 2]  Which pipeline runs encountered errors and what events preceded the failures?
+   [variant 3]  What pipelines did not complete successfully and what changes or incidents triggered them?
+
+ STEP 2 — HYBRID SEARCH (ChromaDB × 2 + BM25): 
+   Each of the 4 queries is embedded and searched against: 
+     • chunks_content  (enriched_text embeddings, weight=0.5) 
+     • chunks_latent   (inferred_context embeddings, weight=0.3) 
+     • BM25 index      (exact token match, weight=0.2) 
+   Results merged via Reciprocal Rank Fusion. 
+
+   Top 3 vector results (threshold: raw_sim >= 0.2): 
+     [rrf 2.510 | raw_sim 0.595] Pipeline etl-feature-pipeline-v3 failed for the second time at 14:20 during retry attempt ... 
+     [rrf 2.467 | raw_sim 0.470] Incident INC-0441 reported at 14:25: the customer-dashboard service is displaying stale da... 
+     [rrf 1.638 | raw_sim 0.434] Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration: 45000ms. Triggered by schedule... 
+
+ STEP 3 — GRAPH SEARCH (SQLite entity lookup + NetworkX BFS): 
+   LLM extracts entity names from query → SQLite fuzzy match → BFS depth 2. 
+
+   Graph paths found (12 total, showing top 6): 
+     • pipeline:etl-feature-pipeline-v3 --READS_FROM--> dataset:raw-events-db (at: 2026-04-05) | "Input datasets: raw-events-db" 
+     • pipeline:etl-feature-pipeline-v3 --FAILED_BECAUSE_OF--> dataset:raw-events-db (at: 2026-04-05) | "ClassCastException: cannot cast java.lang.Integer to java.lang.String on column " 
+     • pipeline:etl-feature-pipeline-v3 --PRODUCED_BY--> dataset:customer-features (at: 2026-04-05) | "Output datasets: customer-features" 
+     • dataset:raw-events-db --SCHEMA_CHANGED_BY--> user:alice (at: 2026-04-05) | "Schema change recorded on dataset raw-events-db... Changed by alice" 
+     • dataset:raw-events-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+     • user:alice --MODIFIED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Changed by alice at 14:10" 
+
+ STEP 4 — FINAL PROMPT ASSEMBLED FOR claude-sonnet-4-6: 
+   [SYSTEM PROMPT] 
+   You are an operational intelligence assistant for a data platform. 
+   You have access to a retrieved context window containing: 
+   - Event chunks (pipeline runs, schema changes, deploys, incidents) 
+   - Graph relationship paths showing causal links between entities, with timestamps 
+    
+   Rules: 
+   - Answer based ONLY on the provided context. Do not fabricate facts. 
+   - When causal chains are in the graph paths, walk through them explicitly in your answer. 
+   - Be specific: name exact entities, timestamps, and relationships you are using. 
+   - If context is insufficient, say so clearly — do not guess. 
+   - Keep answers concise and actionable (3-8 sentences). 
+    
+
+   [USER MESSAGE — full context window sent to LLM] 
+  Question: Which pipelines failed and what caused them? 
+  Asked at: 2026-04-05 15:23 UTC 
+   
+  === RETRIEVED EVENT CHUNKS === 
+  [Event 1 | relevance: 2.51] 
+  Pipeline etl-feature-pipeline-v3 failed for the second time at 14:20 during retry attempt #1. The failure occurred while reading from raw-events-db and processing the event_type column, which raised a ClassCastException: cannot cast java.lang.Integer to java.lang.String at row 1042. The next retry is scheduled for 15 minutes later. 
+   
+  [Event 2 | relevance: 2.47] 
+  Incident INC-0441 reported at 14:25: the customer-dashboard service is displaying stale data from over 6 hours ago because the etl-feature-pipeline-v3 pipeline, which produces the customer-features dataset that the dashboard reads from, has failed to complete successfully since 14:00 due to a ClassCastException on the event_type column in raw-events-db. Severity is high. 
+   
+  [Event 3 | relevance: 1.64] 
+  Pipeline etl-feature-pipeline-v3 FAILED at 14:15. Duration: 45000ms. Triggered by scheduler. Input datasets: raw-events-db. Output datasets: customer-features. Error: ClassCastException: cannot cast java.lang.Integer to java.lang.String on column event_type at row 1042. 
+   
+  [Event 4 | relevance: 0.74] 
+  Schema change recorded on dataset raw-events-db at 14:10: column event_type type changed from varchar(255) to integer. Changed by alice. Previous schema version: v3, new schema version: v4. Ticket: ENG-2091. 
+   
+  [Event 5 | relevance: 0.70] 
+  Service user-db version 2.4.1 was deployed to production by alice at 14:00. The deployment modified the event_type column schema from varchar(255) to integer to improve performance. This change is tracked under ticket ENG-2091. 
+   
+  === GRAPH RELATIONSHIP PATHS === 
+    • pipeline:etl-feature-pipeline-v3 --READS_FROM--> dataset:raw-events-db (at: 2026-04-05) | "Input datasets: raw-events-db" 
+    • pipeline:etl-feature-pipeline-v3 --FAILED_BECAUSE_OF--> dataset:raw-events-db (at: 2026-04-05) | "ClassCastException: cannot cast java.lang.Integer to java.lang.String on column " 
+    • pipeline:etl-feature-pipeline-v3 --PRODUCED_BY--> dataset:customer-features (at: 2026-04-05) | "Output datasets: customer-features" 
+    • dataset:raw-events-db --SCHEMA_CHANGED_BY--> user:alice (at: 2026-04-05) | "Schema change recorded on dataset raw-events-db... Changed by alice" 
+    • dataset:raw-events-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • user:alice --MODIFIED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Changed by alice at 14:10" 
+    • ticket:eng-2091 --TRIGGERED_BY--> dataset:raw-events-db (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • service:customer-dashboard --READS_FROM--> dataset:customer-features (at: 2026-04-05) | "Dashboard reads from customer-features dataset" 
+    • service:user-db --DEPLOYED_BY--> user:alice (at: 2026-04-05) | "deployed by alice" 
+    • service:user-db --SCHEMA_CHANGED_BY--> ticket:eng-2091 (at: 2026-04-05) | "migrated event_type column from varchar(255) to integer. Ticket: ENG-2091" 
+    • user:alice --MODIFIED_BY--> ticket:eng-2091 (at: 2026-04-05) | "Ticket: ENG-2091" 
+    • schema:raw-events-db-v4 --PRODUCED_BY--> user:alice (at: 2026-04-05) | "New version: v4... Changed by alice" 
+   
+  Answer the question using the above context. Walk through the causal chain if relevant. 
+
+ ────────────────────────────────────────────────────────────────────── 
+    ANSWER: 
+
+  ## Pipeline Failure Analysis
+
+  ### Failed Pipeline
+  **`etl-feature-pipeline-v3`** failed at **14:15**, with a retry
+  failure at **14:20**.
+
+  ---
+
+  ### Root Cause — Full Causal Chain
+
+  1. **14:00** — User **alice** deployed **service:user-db
+  v2.4.1** to production under ticket **ENG-2091**, which modified
+  the `event_type` column from `varchar(255)` to `integer` for
+  performance reasons.
+
+  2. **14:10** — This deployment triggered a **schema change on
+  dataset `raw-events-db`**, promoting it from schema **v3 → v4**
+  (column `event_type`: `varchar(255)` → `integer`).
+
+  3. **14:15** — **`etl-feature-pipeline-v3`** read from `raw-
+  events-db` and encountered a **`ClassCastException: cannot cast
+  java.lang.Integer to java.lang.String`** on column `event_type`
+  at row 1042, causing it to fail. A retry at **14:20** also
+  failed with the same error.
+
+  4. **Downstream impact** — Because the pipeline failed to write
+  to the **`customer-features`** dataset, the **`customer-
+  dashboard`** service began displaying stale data (6+ hours old),
+  triggering **Incident INC-0441** (high severity) at **14:25**.
+
+  ---
+
+  ### Recommended Action
+  The schema change introduced by alice (ENG-2091) is the breaking
+  change. The pipeline's type expectations for `event_type` must
+  be updated to handle `integer`, or the schema change needs to be
+  coordinated with dependent pipelines before deployment.
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+ [94m  QUERY 4/4   [91m[OUT-OF-SCOPE] 
+
+   "What is the best recipe for chocolate chip cookies?" 
+
+ STEP 1 — QUERY EXPANSION  (claude-haiku-4-5-20251001): 
+   Original query sent to LLM with instruction to rephrase it 3 ways. 
+
+   [original]  What is the best recipe for chocolate chip cookies?
+   [variant 1]  What is the optimal method for baking chocolate chip cookies?
+   [variant 2]  How should I prepare homemade chocolate chip cookies?
+   [variant 3]  What are the recommended ingredients and instructions for chocolate chip cookies?
+
+ STEP 2 — HYBRID SEARCH (ChromaDB × 2 + BM25): 
+   Each of the 4 queries is embedded and searched against: 
+     • chunks_content  (enriched_text embeddings, weight=0.5) 
+     • chunks_latent   (inferred_context embeddings, weight=0.3) 
+     • BM25 index      (exact token match, weight=0.2) 
+   Results merged via Reciprocal Rank Fusion. 
+
+  [91m  No vector results passed the similarity threshold (0.2). 
+  [91m  This query has no relevant data in the system. 
+
+ STEP 3 — GRAPH SEARCH (SQLite entity lookup + NetworkX BFS): 
+   LLM extracts entity names from query → SQLite fuzzy match → BFS depth 2. 
+
+     No graph paths found. 
+
+ STEP 4 — FINAL PROMPT ASSEMBLED FOR claude-sonnet-4-6: 
+   [SYSTEM PROMPT] 
+   You are an operational intelligence assistant for a data platform. 
+   You have access to a retrieved context window containing: 
+   - Event chunks (pipeline runs, schema changes, deploys, incidents) 
+   - Graph relationship paths showing causal links between entities, with timestamps 
+    
+   Rules: 
+   - Answer based ONLY on the provided context. Do not fabricate facts. 
+   - When causal chains are in the graph paths, walk through them explicitly in your answer. 
+   - Be specific: name exact entities, timestamps, and relationships you are using. 
+   - If context is insufficient, say so clearly — do not guess. 
+   - Keep answers concise and actionable (3-8 sentences). 
+    
+
+   [USER MESSAGE — full context window sent to LLM] 
+  Question: What is the best recipe for chocolate chip cookies? 
+  Asked at: 2026-04-05 15:23 UTC 
+   
+  === RETRIEVED EVENT CHUNKS === 
+  (no relevant events found) 
+   
+  === GRAPH RELATIONSHIP PATHS === 
+  (no graph relationships found) 
+   
+  Answer the question using the above context. Walk through the causal chain if relevant. 
+
+ ────────────────────────────────────────────────────────────────────── 
+    ANSWER: 
+
+  I'm sorry, but I can't answer that question. My role is limited
+  to operational intelligence for a data platform — I can only
+  answer questions based on retrieved pipeline events, schema
+  changes, deploys, incidents, and related graph relationships.
+
+  No relevant context was retrieved for your question, and
+  chocolate chip cookie recipes fall entirely outside the scope of
+  what I'm designed to assist with.
+
+  **If you have questions about your data platform** — such as
+  pipeline failures, schema changes, incident root causes, or
+  deployment impacts — I'm happy to help with those!
+
+ ══════════════════════════════════════════════════════════════════════ 
+
+
+    Demo complete. 
+  To run the API server:  uvicorn api.main:app --reload
+
