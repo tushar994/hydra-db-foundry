@@ -31,10 +31,17 @@ Your job:
 
    For each relationship include the exact phrase from the text that establishes it.
 
+5. Assign a severity score from 0.0 to 1.0:
+   0.0–0.2  routine success (pipeline ran ok, successful deploy with no issues)
+   0.3–0.5  notable change (schema change, deploy, config update)
+   0.6–0.8  failure or error (pipeline failed, service errors)
+   0.9–1.0  critical incident (data loss risk, high-severity outage, cascading failure)
+
 Return ONLY valid JSON — no markdown, no explanation, no code fences:
 {
   "enriched_text": "...",
   "inferred_context": "...",
+  "severity": 0.7,
   "entities": [
     {"entity_id": "type:name", "entity_type": "type", "display_name": "Human Name"}
   ],
@@ -121,6 +128,9 @@ def enrich_segment(
                     context=r.get("context", ""),
                 ))
 
+            severity = float(data.get("severity", 0.5))
+            severity = max(0.0, min(1.0, severity))  # clamp to [0, 1]
+
             return EnrichedChunk(
                 chunk_id=str(uuid.uuid4()),
                 session_id=event.session_id,
@@ -128,6 +138,7 @@ def enrich_segment(
                 original_text=event.raw_text,
                 enriched_text=data["enriched_text"],
                 inferred_context=data["inferred_context"],
+                severity=severity,
                 entities=entities,
                 relationships=relationships,
             )

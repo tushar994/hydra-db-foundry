@@ -90,10 +90,20 @@ class GraphStore:
 
     # ── reads ─────────────────────────────────────────────────────────────
 
-    def get_neighbors(self, entity_id: str, max_depth: int = 2) -> list[dict]:
-        """BFS from entity_id. Returns path dicts, deduped."""
+    def get_neighbors(
+        self,
+        entity_id: str,
+        max_depth: int = 2,
+        time_cutoff: "datetime | None" = None,
+    ) -> list[dict]:
+        """BFS from entity_id. Returns path dicts, deduped.
+        If time_cutoff is given, only edges with t_commit >= cutoff are returned.
+        """
+        from datetime import datetime as _dt
         if not self.graph.has_node(entity_id):
             return []
+
+        cutoff_str = time_cutoff.isoformat() if time_cutoff is not None else None
 
         results = []
         visited_edges: set[str] = set()
@@ -111,6 +121,8 @@ class GraphStore:
             # Outgoing edges
             for neighbor in self.graph.successors(current):
                 for edge_key, edge_data in self.graph[current][neighbor].items():
+                    if cutoff_str and edge_data.get("t_commit", "") < cutoff_str:
+                        continue
                     sig = f"{current}-{edge_data['relation']}-{neighbor}"
                     if sig in visited_edges:
                         continue
@@ -130,6 +142,8 @@ class GraphStore:
             # Also traverse incoming edges so we find upstream causes
             for predecessor in self.graph.predecessors(current):
                 for edge_key, edge_data in self.graph[predecessor][current].items():
+                    if cutoff_str and edge_data.get("t_commit", "") < cutoff_str:
+                        continue
                     sig = f"{predecessor}-{edge_data['relation']}-{current}"
                     if sig in visited_edges:
                         continue

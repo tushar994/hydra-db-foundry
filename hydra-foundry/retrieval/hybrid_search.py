@@ -1,4 +1,6 @@
 from collections import defaultdict
+from datetime import datetime
+from typing import Optional
 from storage.vector_store import VectorStore
 from storage.bm25_index import BM25Index
 import config
@@ -10,6 +12,8 @@ def hybrid_search(
     bm25: BM25Index,
     n_per_query: int = config.N_PER_QUERY,
     min_cosine_similarity: float = config.MIN_COSINE_SIMILARITY,
+    time_cutoff: Optional[datetime] = None,
+    severity_boost: bool = False,
 ) -> list[dict]:
     """
     Run all expanded queries against:
@@ -32,8 +36,8 @@ def hybrid_search(
     max_raw_sim: dict[str, float] = defaultdict(float)
 
     for query in queries:
-        content_hits = vector_store.search_content(query, n=n_per_query)
-        latent_hits  = vector_store.search_latent(query,  n=n_per_query)
+        content_hits = vector_store.search_content(query, n=n_per_query, time_cutoff=time_cutoff)
+        latent_hits  = vector_store.search_latent(query,  n=n_per_query, time_cutoff=time_cutoff)
         bm25_hits    = bm25.search(query, n=n_per_query)
 
         for rank, hit in enumerate(content_hits):
@@ -55,6 +59,13 @@ def hybrid_search(
             for rank, hit in enumerate(bm25_hits):
                 cid = hit["chunk_id"]
                 rrf_scores[cid] += config.W_BM25 * (hit["score"] / max_bm25) * (1.0 / (rank + 1))
+
+    # Apply severity boost: multiply RRF score by (1 + severity) so that
+    # high-severity chunks surface first when the query asks for significance.
+    if severity_boost:
+        for cid in rrf_scores:
+            severity = float(chunk_meta.get(cid, {}).get("severity", 0.5))
+            rrf_scores[cid] *= (1.0 + severity)
 
     ranked = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)
 

@@ -1,6 +1,8 @@
 import anthropic
 import json
 import re
+from datetime import datetime
+from typing import Optional
 from storage.graph_store import GraphStore
 from storage.vector_store import VectorStore
 import config
@@ -40,6 +42,7 @@ def graph_augmented_search(
     graph_store: GraphStore,
     vector_store: VectorStore,
     max_depth: int = config.MAX_GRAPH_DEPTH,
+    time_cutoff: Optional[datetime] = None,
 ) -> list[dict]:
     """
     Two passes:
@@ -69,7 +72,7 @@ def graph_augmented_search(
     for keyword in keywords:
         entity_ids = graph_store.search_entities_by_name(keyword)
         for entity_id in entity_ids:
-            paths = graph_store.get_neighbors(entity_id, max_depth=max_depth)
+            paths = graph_store.get_neighbors(entity_id, max_depth=max_depth, time_cutoff=time_cutoff)
             add_paths(paths, score_base=1.0, path_type="entity_anchor")
 
     # Pass 2: expand each top vector chunk's entity neighbourhood (1 hop)
@@ -78,7 +81,7 @@ def graph_augmented_search(
         for entity_id in chunk_entity_ids:
             if not entity_id:
                 continue
-            paths = graph_store.get_neighbors(entity_id, max_depth=1)
+            paths = graph_store.get_neighbors(entity_id, max_depth=1, time_cutoff=time_cutoff)
             add_paths(paths, score_base=chunk["score"] * 0.8, path_type="chunk_expansion")
 
     return sorted(graph_contexts, key=lambda x: x["score"], reverse=True)[:20]

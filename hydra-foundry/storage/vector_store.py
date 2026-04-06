@@ -1,6 +1,8 @@
 import chromadb
 from chromadb.utils import embedding_functions
 from models.schemas import EnrichedChunk
+from datetime import datetime
+from typing import Optional
 import config
 
 
@@ -40,10 +42,12 @@ class VectorStore:
 
     def add_chunk(self, chunk: EnrichedChunk):
         meta = {
-            "session_id": chunk.session_id,
-            "t_commit":   chunk.t_commit.isoformat(),
-            "entity_ids": ",".join(e.entity_id for e in chunk.entities),
-            "original_text": chunk.original_text[:500],  # truncate for metadata limit
+            "session_id":   chunk.session_id,
+            "t_commit":     chunk.t_commit.isoformat(),
+            "t_commit_unix": chunk.t_commit.timestamp(),  # float — used for $gte filtering
+            "severity":     chunk.severity,               # float — used for significance boost
+            "entity_ids":   ",".join(e.entity_id for e in chunk.entities),
+            "original_text": chunk.original_text[:500],
         }
 
         self.content_col.add(
@@ -59,11 +63,13 @@ class VectorStore:
 
     # ── reads ─────────────────────────────────────────────────────────────
 
-    def search_content(self, query: str, n: int = 10) -> list[dict]:
-        return self._search(self.content_col, query, n)
+    def search_content(self, query: str, n: int = 10,
+                       time_cutoff: Optional[datetime] = None) -> list[dict]:
+        return self._search(self.content_col, query, n, time_cutoff)
 
-    def search_latent(self, query: str, n: int = 10) -> list[dict]:
-        return self._search(self.latent_col, query, n)
+    def search_latent(self, query: str, n: int = 10,
+                      time_cutoff: Optional[datetime] = None) -> list[dict]:
+        return self._search(self.latent_col, query, n, time_cutoff)
 
     def get_chunk_entities(self, chunk_id: str) -> list[str]:
         result = self.content_col.get(ids=[chunk_id])
@@ -86,19 +92,37 @@ class VectorStore:
 
     # ── internal ──────────────────────────────────────────────────────────
 
-    def _search(self, col, query: str, n: int) -> list[dict]:
+    def _search(self, col, query: str, n: int,
+                time_cutoff: Optional[datetime] = None) -> list[dict]:
         count = col.count()
         if count == 0:
             return []
         n = min(n, count)
-        results = col.query(query_texts=[query], n_results=n)
+
+        where = None
+        if time_cutoff is not None:
+            where = {"t_commit_unix": {"$gte": time_cutoff.timestamp()}}
+
+        try:
+            results = col.query(
+                query_texts=[query],
+                n_results=n,
+                where=where,
+            )
+        except Exception:
+            # ChromaDB raises if n_results > matching docs after where filter
+            try:
+                results = col.query(query_texts=[query], n_results=1, where=where)
+            except Exception:
+                return []
+
         out = []
         for i, doc_id in enumerate(results["ids"][0]):
             distance = results["distances"][0][i]
             out.append({
                 "chunk_id": doc_id,
                 "text":     results["documents"][0][i],
-                "score":    1.0 - distance,   # cosine distance → similarity
+                "score":    1.0 - distance,
                 "metadata": results["metadatas"][0][i],
             })
         return out

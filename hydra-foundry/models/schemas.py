@@ -38,6 +38,7 @@ class EnrichedChunk(BaseModel):
     original_text:    str
     enriched_text:    str        # entity-resolved, self-contained
     inferred_context: str        # latent implication (embedded separately)
+    severity:         float = 0.5  # 0.0 (routine) → 1.0 (critical incident)
     entities:         list[ExtractedEntity]
     relationships:    list[ExtractedRelationship]
 

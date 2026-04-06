@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from models.schemas import RawEvent
 from ingestion.enricher import enrich_segment
 from ingestion.dual_writer import DualWriter
-from retrieval.query_expander import expand_query
+from retrieval.query_expander import expand_query, extract_temporal_intent
 from retrieval.hybrid_search import hybrid_search
 from retrieval.graph_search import graph_augmented_search
 from retrieval.answer_generator import generate_answer
@@ -84,14 +84,19 @@ def query(req: QueryRequest):
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
+    time_cutoff, severity_boost = extract_temporal_intent(req.question)
     queries        = expand_query(req.question)
-    vector_results = hybrid_search(queries, vector_store, bm25)
-    graph_paths    = graph_augmented_search(req.question, vector_results, graph_store, vector_store)
+    vector_results = hybrid_search(queries, vector_store, bm25,
+                                   time_cutoff=time_cutoff, severity_boost=severity_boost)
+    graph_paths    = graph_augmented_search(req.question, vector_results, graph_store, vector_store,
+                                            time_cutoff=time_cutoff)
     answer, _      = generate_answer(req.question, vector_results, graph_paths)
 
     return {
         "answer":            answer,
         "expanded_queries":  queries,
+        "time_cutoff":       time_cutoff.isoformat() if time_cutoff else None,
+        "severity_boost":    severity_boost,
         "supporting_chunks": vector_results[:5],
         "graph_paths":       [p["text"] for p in graph_paths[:8]],
     }
